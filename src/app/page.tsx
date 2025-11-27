@@ -1,65 +1,198 @@
-import Image from "next/image";
+'use client'
 
-export default function Home() {
+import { useState, useEffect } from 'react'
+import Link from 'next/link'
+import { formatDate, formatCurrency, getStatusColor } from '@/lib/utils'
+
+interface PlanningSheet {
+  id: string
+  planNumber: string
+  status: string
+  createdAt: string
+  totalCBM: number
+  totalWeight: number
+  totalAmount: number
+  totalCartons: number
+  shops: Array<{
+    id: string
+    shopName: string
+    items: Array<{
+      id: string
+    }>
+  }>
+}
+
+export default function Dashboard() {
+  const [planningSheets, setPlanningSheets] = useState<PlanningSheet[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [filter, setFilter] = useState<string>('ALL')
+
+  useEffect(() => {
+    fetchPlanningSheets()
+  }, [])
+
+  const fetchPlanningSheets = async () => {
+    try {
+      const response = await fetch('/api/planning')
+      const data = await response.json()
+      if (data.success) {
+        setPlanningSheets(data.data)
+      } else {
+        setError(data.error)
+      }
+    } catch {
+      setError('Failed to fetch planning sheets')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this planning sheet?')) {
+      return
+    }
+
+    try {
+      const response = await fetch(`/api/planning/${id}`, {
+        method: 'DELETE'
+      })
+      const data = await response.json()
+      if (data.success) {
+        setPlanningSheets(sheets => sheets.filter(s => s.id !== id))
+      } else {
+        alert(data.error)
+      }
+    } catch {
+      alert('Failed to delete planning sheet')
+    }
+  }
+
+  const filteredSheets = filter === 'ALL'
+    ? planningSheets
+    : planningSheets.filter(s => s.status === filter)
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-lg">Loading...</div>
+      </div>
+    )
+  }
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="max-w-7xl mx-auto px-4 py-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Planning Sheets</h1>
+          <p className="text-gray-600 mt-1">Manage your cargo shipments</p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+        <Link
+          href="/planning/new"
+          className="btn btn-primary"
+        >
+          + New Planning Sheet
+        </Link>
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
+        {['ALL', 'DRAFT', 'LOADING', 'LOCKED', 'IN_TRANSIT', 'DELIVERED'].map(status => (
+          <button
+            key={status}
+            onClick={() => setFilter(status)}
+            className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap ${
+              filter === status
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            {status.replace('_', ' ')}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-600 p-4 rounded-lg mb-6">
+          {error}
         </div>
-      </main>
+      )}
+
+      {/* Planning Sheets List */}
+      {filteredSheets.length === 0 ? (
+        <div className="card text-center py-12">
+          <svg className="w-12 h-12 mx-auto text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+          <h3 className="text-lg font-medium text-gray-900 mb-2">No planning sheets found</h3>
+          <p className="text-gray-600 mb-4">Create your first planning sheet to get started</p>
+          <Link href="/planning/new" className="btn btn-primary">
+            Create Planning Sheet
+          </Link>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          {filteredSheets.map(sheet => (
+            <div key={sheet.id} className="card">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                {/* Info */}
+                <div className="flex-1">
+                  <div className="flex items-center gap-3 mb-2">
+                    <h3 className="font-semibold text-lg">{sheet.planNumber}</h3>
+                    <span className={`status-badge ${getStatusColor(sheet.status)}`}>
+                      {sheet.status.replace('_', ' ')}
+                    </span>
+                  </div>
+                  <p className="text-gray-600 text-sm">
+                    Created {formatDate(sheet.createdAt)} • {sheet.shops.length} shop(s) • {sheet.totalCartons} cartons
+                  </p>
+                </div>
+
+                {/* Stats */}
+                <div className="grid grid-cols-3 gap-4 text-center lg:text-right">
+                  <div>
+                    <div className="text-lg font-semibold">{sheet.totalCBM.toFixed(2)}</div>
+                    <div className="text-xs text-gray-500">CBM</div>
+                  </div>
+                  <div>
+                    <div className="text-lg font-semibold">{sheet.totalWeight.toFixed(1)}</div>
+                    <div className="text-xs text-gray-500">KG</div>
+                  </div>
+                  <div>
+                    <div className="text-lg font-semibold">{formatCurrency(sheet.totalAmount)}</div>
+                    <div className="text-xs text-gray-500">Amount</div>
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="flex gap-2 lg:flex-col">
+                  <Link
+                    href={`/planning/${sheet.id}`}
+                    className="btn btn-secondary flex-1 lg:flex-none"
+                  >
+                    View Details
+                  </Link>
+                  <Link
+                    href={`/planning/${sheet.id}/qr`}
+                    className="btn btn-secondary flex-1 lg:flex-none"
+                  >
+                    QR Codes
+                  </Link>
+                  {sheet.status === 'DRAFT' && (
+                    <button
+                      onClick={() => handleDelete(sheet.id)}
+                      className="btn btn-danger flex-1 lg:flex-none"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
-  );
+  )
 }

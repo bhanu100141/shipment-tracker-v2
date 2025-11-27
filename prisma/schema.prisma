@@ -1,0 +1,127 @@
+// Prisma schema for Cargo Planning & Tracking System
+// https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Planning Sheet - Contains multiple shops for one shipment
+model PlanningSheet {
+  id          String   @id @default(cuid())
+  planNumber  String   @unique // Format: PLAN-YYYYMMDD-XXX
+  status      String   @default("DRAFT") // DRAFT, LOADING, LOCKED, IN_TRANSIT, DELIVERED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Totals (calculated from items)
+  totalCBM     Float @default(0)
+  totalWeight  Float @default(0)
+  totalAmount  Float @default(0)
+  totalCartons Int   @default(0)
+
+  // Relations
+  shops Shop[]
+}
+
+// Shop - Represents a customer/shop within a planning sheet
+model Shop {
+  id              String        @id @default(cuid())
+  planningSheetId String
+  planningSheet   PlanningSheet @relation(fields: [planningSheetId], references: [id], onDelete: Cascade)
+  shopName        String
+  createdAt       DateTime      @default(now())
+
+  // Relations
+  items Item[]
+
+  @@index([planningSheetId])
+}
+
+// Item - Individual product line item
+model Item {
+  id     String @id @default(cuid())
+  shopId String
+  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  // Item details
+  itemNumber       String
+  itemDetail       String
+  correctItemDetail String? // Corrected detail if different
+
+  // Estimated values (from initial entry/photo)
+  estimatedTotalCartons Int
+  qtyPerCarton          Int
+  estimatedTotalQty     Int
+  unit                  String // DOZ, BOX, PCS, etc.
+  pricePerUnit          Float
+  estimatedBillAmount   Float
+
+  // Additional charges
+  discount              Float @default(0)
+  freightAndPackaging   Float @default(0)
+
+  // Estimated totals
+  estimatedTotalAmount  Float
+  deposit               Float @default(0)
+  estimatedBalanceAmount Float
+
+  // CBM and Weight
+  cbmPerCarton          Float
+  estimatedTotalCBM     Float
+  kgPerCarton           Float
+  estimatedTotalWeight  Float
+
+  // Container assignment
+  containerNumber String
+  containerPosition String? // Left, Right, Top, Bottom, Center
+
+  // Actual values (updated at warehouse)
+  actualTotalCartons    Int?
+  actualTotalQty        Int?
+  actualBillAmount      Float?
+  actualTotalAmount     Float?
+  actualBalanceAmount   Float?
+  actualTotalCBM        Float?
+  actualTotalWeight     Float?
+
+  // Status timestamps
+  loadedAt   DateTime?
+  receivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  qrCodes QRCode[]
+
+  @@index([shopId])
+}
+
+// QR Code - Individual QR codes for each carton
+model QRCode {
+  id           String    @id @default(cuid())
+  itemId       String
+  item         Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  qrData       String    @unique // Format: PLAN-ID|SHOP|ITEM|CARTON-X-OF-Y
+  cartonNumber Int       // e.g., 3 (for "3 of 8")
+  totalCartons Int       // e.g., 8 (total cartons for this item)
+
+  // Scanning status
+  scannedAtSource      DateTime?
+  scannedAtDestination DateTime?
+  scannedBy            String?
+
+  // Status
+  status String @default("PENDING") // PENDING, LOADED, RECEIVED, DELIVERED
+
+  createdAt DateTime @default(now())
+
+  @@index([itemId])
+  @@index([qrData])
+}
