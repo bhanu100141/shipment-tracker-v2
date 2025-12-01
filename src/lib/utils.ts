@@ -57,6 +57,7 @@ export function calculateItemTotals(item: {
   pricePerUnit: number
   cbmPerCarton: number
   kgPerCarton: number
+  unit?: string
   discount?: number
   freightAndPackaging?: number
   deposit?: number
@@ -68,8 +69,12 @@ export function calculateItemTotals(item: {
   const totalAmount = billAmount - discount + freightAndPackaging
   const deposit = item.deposit || 0
   const balanceAmount = totalAmount - deposit
-  const totalCBM = item.totalCartons * item.cbmPerCarton
-  const totalWeight = item.totalCartons * item.kgPerCarton
+  
+  // Excel-like calculation for CBM and Weight
+  // =IF(EXACT("SAME",UPPER(TRIM(unit))),1*cbmPerCarton,cbmPerCarton*totalCartons)
+  const isSameUnit = item.unit?.toUpperCase().trim() === 'SAME'
+  const totalCBM = isSameUnit ? item.cbmPerCarton : item.cbmPerCarton * item.totalCartons
+  const totalWeight = isSameUnit ? item.kgPerCarton : item.kgPerCarton * item.totalCartons
 
   return {
     totalQty,

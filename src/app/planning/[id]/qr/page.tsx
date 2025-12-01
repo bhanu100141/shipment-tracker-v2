@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, use, useMemo } from 'react'
 import Link from 'next/link'
 import QRCode from 'qrcode'
 import { getQRStatusColor } from '@/lib/utils'
@@ -26,6 +26,61 @@ export default function QRCodesPage({ params }: { params: Promise<{ id: string }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState<string>('ALL')
+  
+  // Track duplicates in QR codes
+  const { uniqueQRCodes, duplicates } = useMemo(() => {
+    const unique = new Map<string, QRCodeData>()
+    const dupes: QRCodeData[] = []
+    
+    qrCodes.forEach(qr => {
+      const key = `${qr.itemNumber}-${qr.cartonNumber}`
+      if (unique.has(key)) {
+        dupes.push(qr)
+      } else {
+        unique.set(key, qr)
+      }
+    })
+    
+    return {
+      uniqueQRCodes: Array.from(unique.values()),
+      duplicates: dupes
+    }
+  }, [qrCodes])
+  
+  // Log QR code statistics
+  useEffect(() => {
+    if (qrCodes.length > 0) {
+      console.group('QR Code Statistics')
+      console.log(`Total QR Codes: ${qrCodes.length}`)
+      console.log(`Unique QR Codes: ${uniqueQRCodes.length}`)
+      console.log(`Duplicate QR Codes: ${duplicates.length}`)
+      
+      if (duplicates.length > 0) {
+        console.group('Duplicate QR Codes:')
+        const duplicateMap = duplicates.reduce((acc, qr) => {
+          const key = `${qr.itemNumber}-${qr.cartonNumber}`
+          acc[key] = (acc[key] || 1) + 1
+          return acc
+        }, {} as Record<string, number>)
+        
+        Object.entries(duplicateMap).forEach(([key, count]) => {
+          console.log(`${key}: ${count} total occurrences`)
+        })
+        console.groupEnd()
+      }
+      
+      console.log('Sample QR Codes (first 5):', 
+        qrCodes.slice(0, 5).map(qr => ({
+          id: qr.id,
+          itemNumber: qr.itemNumber,
+          cartonNumber: qr.cartonNumber,
+          totalCartons: qr.totalCartons,
+          status: qr.status
+        }))
+      )
+      console.groupEnd()
+    }
+  }, [qrCodes, uniqueQRCodes.length, duplicates.length])
 
   useEffect(() => {
     fetchQRCodes()
@@ -73,18 +128,22 @@ export default function QRCodesPage({ params }: { params: Promise<{ id: string }
     window.print()
   }
 
-  const filteredQRCodes = filter === 'ALL'
-    ? qrCodes
-    : qrCodes.filter(qr => qr.status === filter)
+  const filteredQRCodes = useMemo(() => 
+    filter === 'ALL' 
+      ? uniqueQRCodes 
+      : uniqueQRCodes.filter(qr => qr.status === filter)
+  , [filter, uniqueQRCodes])
 
   // Group by shop for organized display
-  const groupedByShop = filteredQRCodes.reduce((acc, qr) => {
-    if (!acc[qr.shopName]) {
-      acc[qr.shopName] = []
-    }
-    acc[qr.shopName].push(qr)
-    return acc
-  }, {} as Record<string, QRCodeData[]>)
+  const groupedByShop = useMemo(() => {
+    return filteredQRCodes.reduce((acc, qr) => {
+      if (!acc[qr.shopName]) {
+        acc[qr.shopName] = []
+      }
+      acc[qr.shopName].push(qr)
+      return acc
+    }, {} as Record<string, QRCodeData[]>)
+  }, [filteredQRCodes])
 
   if (loading) {
     return (
@@ -166,17 +225,25 @@ export default function QRCodesPage({ params }: { params: Promise<{ id: string }
 
       {/* QR Labels Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 print:grid-cols-3 print:gap-2">
-        {Object.entries(groupedByShop).map(([shopName, shopQRCodes]) => (
-          shopQRCodes.map(qr => (
+        {Object.entries(groupedByShop).map(([shopName, shopQRCodes]) => {
+          // Create a Set to track unique QR codes
+          const uniqueQRCodes = Array.from(new Map(
+            shopQRCodes.map(qr => [
+              `${qr.itemNumber}-${qr.cartonNumber}`, // Unique key for each QR code
+              qr
+            ])
+          ).values());
+
+          return uniqueQRCodes.map(qr => (
             <div
-              key={qr.id}
+              key={`${qr.id}-${qr.cartonNumber}`} // Ensure unique key
               className="qr-label card p-4 text-center border-2 border-gray-200 print:p-2 print:border"
             >
               {/* QR Image */}
               {qrImages[qr.id] && (
                 <img
                   src={qrImages[qr.id]}
-                  alt={qr.qrData}
+                  alt={`QR Code for ${qr.itemNumber} - Carton ${qr.cartonNumber}`}
                   className="mx-auto mb-2"
                   style={{ width: '120px', height: '120px' }}
                 />
@@ -199,14 +266,18 @@ export default function QRCodesPage({ params }: { params: Promise<{ id: string }
 
                 {/* Status Badge - Hidden on print */}
                 <div className="no-print mt-2">
-                  <span className={`status-badge ${getQRStatusColor(qr.status)}`}>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                      getQRStatusColor(qr.status)
+                    }`}
+                  >
                     {qr.status}
                   </span>
                 </div>
               </div>
             </div>
           ))
-        ))}
+        })}
       </div>
 
       {filteredQRCodes.length === 0 && (
