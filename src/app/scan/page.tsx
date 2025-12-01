@@ -38,6 +38,10 @@ export default function ScanPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [scanStatus, setScanStatus] = useState<{
+    status: 'idle' | 'scanning' | 'scanned' | 'error';
+    message: string;
+  }>({ status: 'idle', message: '' });
   const scannerRef = useRef<Html5QrcodeScanner | null>(null)
 
   // For warehouse updates
@@ -93,36 +97,54 @@ export default function ScanPage() {
   }
 
   const handleScan = async (qrData: string) => {
-    setLoading(true)
-    setError(null)
+    setLoading(true);
+    setError(null);
+    setScanStatus({ status: 'scanning', message: 'Processing QR code...' });
 
     try {
       // First lookup the QR code
-      const lookupResponse = await fetch(`/api/scan?qrData=${encodeURIComponent(qrData)}`)
-      const lookupData = await lookupResponse.json()
+      const lookupResponse = await fetch(`/api/scan?qrData=${encodeURIComponent(qrData)}`);
+      const lookupData = await lookupResponse.json();
 
       if (!lookupData.success) {
-        setError(lookupData.error || 'QR code not found')
-        setLoading(false)
-        return
+        const errorMsg = lookupData.error || 'QR code not found';
+        setError(errorMsg);
+        setScanStatus({ status: 'error', message: errorMsg });
+        return;
       }
 
-      setScannedItem(lookupData.data)
-      setActualCartons(lookupData.data.item.actualTotalCartons || lookupData.data.item.estimatedTotalCartons)
-      setContainerPosition(lookupData.data.item.containerPosition || '')
+      const { data: qrCode } = lookupData;
 
-    } catch {
-      setError('Failed to lookup QR code')
+      // Check if already scanned based on location
+      if ((location === 'SOURCE' && qrCode.status === 'LOADED') || 
+          (location === 'DESTINATION' && qrCode.status === 'RECEIVED')) {
+        const statusMessage = `QR code already ${location === 'SOURCE' ? 'loaded' : 'received'}`;
+        setScanStatus({ status: 'error', message: statusMessage });
+        setError(statusMessage);
+        return;
+      }
+
+      setScannedItem(qrCode);
+      setActualCartons(qrCode.item.actualTotalCartons || qrCode.item.estimatedTotalCartons);
+      setContainerPosition(qrCode.item.containerPosition || '');
+      setScanStatus({ status: 'scanned', message: 'QR code scanned successfully' });
+
+    } catch (err) {
+      console.error('Scan error:', err);
+      const errorMsg = 'Failed to process QR code';
+      setError(errorMsg);
+      setScanStatus({ status: 'error', message: errorMsg });
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   const confirmScan = async () => {
-    if (!scannedItem) return
+    if (!scannedItem) return;
 
-    setLoading(true)
-    setError(null)
+    setLoading(true);
+    setError(null);
+    setScanStatus({ status: 'scanning', message: 'Confirming scan...' });
 
     try {
       // Record the scan
@@ -134,21 +156,21 @@ export default function ScanPage() {
           location,
           scannedBy: 'Warehouse Staff' // Could be made dynamic with auth
         })
-      })
+      });
 
-      const scanData = await scanResponse.json()
+      const scanData = await scanResponse.json();
 
       if (!scanData.success) {
-        setError(scanData.error)
-        setLoading(false)
-        return
+        setError(scanData.error);
+        setScanStatus({ status: 'error', message: scanData.error || 'Scan failed' });
+        return;
       }
 
       // If at source and cartons changed, update the item
       if (location === 'SOURCE') {
         const needsUpdate =
           actualCartons !== scannedItem.item.estimatedTotalCartons ||
-          containerPosition !== scannedItem.item.containerPosition
+          containerPosition !== (scannedItem.item.containerPosition || '');
 
         if (needsUpdate) {
           const updateResponse = await fetch(`/api/items/${scannedItem.item.id}`, {
@@ -158,36 +180,62 @@ export default function ScanPage() {
               actualTotalCartons: actualCartons,
               containerPosition: containerPosition || undefined
             })
-          })
+          });
 
-          const updateData = await updateResponse.json()
+          const updateData = await updateResponse.json();
 
           if (!updateData.success) {
-            setError(updateData.error)
-            setLoading(false)
-            return
+            const errorMsg = updateData.error || 'Failed to update item details';
+            setError(errorMsg);
+            setScanStatus({ status: 'error', message: errorMsg });
+            return;
           }
         }
       }
 
-      setSuccess(location === 'SOURCE' ? 'Item loaded successfully!' : 'Item received successfully!')
-      setScannedItem(null)
+      const successMsg = location === 'SOURCE' ? 'Item loaded successfully!' : 'Item received successfully!';
+      setSuccess(successMsg);
+      setScanStatus({ status: 'scanned', message: successMsg });
+      
+      // Reset after a delay
+      setTimeout(() => {
+        setScannedItem(null);
+        setScanStatus({ status: 'idle', message: '' });
+      }, 2000);
 
-    } catch {
-      setError('Failed to confirm scan')
+    } catch (err) {
+      console.error('Confirmation error:', err);
+      const errorMsg = 'Failed to confirm scan';
+      setError(errorMsg);
+      setScanStatus({ status: 'error', message: errorMsg });
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   const resetScan = () => {
-    setScannedItem(null)
-    setError(null)
-    setSuccess(null)
+    setScannedItem(null);
+    setError(null);
+    setSuccess(null);
+    setScanStatus({ status: 'idle', message: '' });
+    setLoading(false);
   }
 
   return (
     <div className="max-w-lg mx-auto px-4 py-8">
+      {/* Status Message */}
+      {scanStatus.message && (
+        <div className={`mb-4 p-3 rounded-lg text-center ${
+          scanStatus.status === 'error' 
+            ? 'bg-red-100 text-red-700' 
+            : scanStatus.status === 'scanned'
+              ? 'bg-green-100 text-green-700'
+              : 'bg-blue-100 text-blue-700'
+        }`}>
+          {scanStatus.message}
+        </div>
+      )}
+      
       {/* Location Toggle */}
       <div className="flex gap-2 mb-6">
         <button
